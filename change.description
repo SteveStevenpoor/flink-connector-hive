@@ -1,0 +1,42 @@
+If we try to store the non-hive partitioned table (e.g. 'connector'='filesystem') using HiveCatalog then the table is stored inside hive metastore without information about partition keys. If we will try to select this table later then we will get the TableNotPartitionedException.
+
+Example how to reproduce:
+write data
+CREATE CATALOG MyCatalog
+WITH (
+'type' = 'hive',
+'hive-conf-dir' = '/opt/client/Hive/config',
+'hive-version' = '3.1.0'
+);
+
+USE CATALOG MyCatalog;
+
+create table test_filesystem(
+uuid varchar(20),
+name varchar(10),
+dt varchar(20)
+)
+PARTITIONED BY (dt)
+with (
+'connector' = 'filesystem',
+'path' = 'hdfs://hacluster/tmp/test_filesystem',
+'format'= 'parquet'
+);
+
+CREATE TABLE datagen (
+uuid varchar(20),
+name varchar(10),
+dt varchar(20))
+WITH (
+'connector' = 'datagen',
+'number-of-rows' = '10');
+
+insert into test_filesystem select * from datagen;
+
+read data
+set execution.runtime-mode=batch;
+
+select * from test_filesystem;
+
+[ERROR] Could not execute SQL statement. Reason:
+org.apache.flink.table.catalog.exceptions.TableNotPartitionedException: Table default.test_filesystem in catalog MyCatalog is not partitioned.

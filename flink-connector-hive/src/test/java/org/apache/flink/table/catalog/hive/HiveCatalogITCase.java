@@ -272,6 +272,50 @@ public class HiveCatalogITCase {
     }
 
     @Test
+    public void testReadTableFromOtherEnvironment() throws Exception {
+        TableEnvironment tableEnvStream =
+                TableEnvironment.create(EnvironmentSettings.inStreamingMode());
+        tableEnvStream.getConfig().set(TABLE_EXEC_RESOURCE_DEFAULT_PARALLELISM, 1);
+
+        tableEnvStream.registerCatalog("myhive", hiveCatalog);
+        tableEnvStream.useCatalog("myhive");
+
+        tableEnvStream.executeSql(
+                "CREATE TABLE datagen (\n"
+                        + "uuid varchar(20),\n"
+                        + "name varchar(10),\n"
+                        + "dt varchar(20))\n"
+                        + "WITH (\n"
+                        + "'connector' = 'datagen',\n"
+                        + "'number-of-rows' = '10')");
+
+        String sinkPath = new File(tempFolder.newFolder(), "csv-order-sink").toURI().toString();
+
+        tableEnvStream.executeSql(
+                "create table test_filesystem(\n"
+                        + "uuid varchar(20),\n"
+                        + "name varchar(10),\n"
+                        + "dt varchar(20)\n"
+                        + ")\n"
+                        + "PARTITIONED BY (dt) "
+                        + String.format(
+                        "WITH ('connector' = 'filesystem','path' = '%s','format' = 'csv')",
+                        sinkPath));
+
+        tableEnvStream.executeSql("insert into test_filesystem values ('id1', 'Mike', '2025-01-01'), ('id2', 'Peter', '2025-01-02')").await();
+
+        TableEnvironment tableEnvBatch = TableEnvironment.create(EnvironmentSettings.inBatchMode());
+
+        tableEnvBatch.registerCatalog("myhive", hiveCatalog);
+        tableEnvBatch.useCatalog("myhive");
+
+        Table table = tableEnvBatch.sqlQuery("select * from test_filesystem");
+        List<Row> result = CollectionUtil.iteratorToList(table.execute().collect());
+
+        assertThat(result).containsExactlyInAnyOrder(Row.of("id1", "Mike", "2025-01-01"),  Row.of("id2", "Peter", "2025-01-02"));
+    }
+
+    @Test
     public void testBatchReadWriteCsvWithProctime() {
         testReadWriteCsvWithProctime(false);
     }
